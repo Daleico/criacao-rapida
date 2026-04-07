@@ -25,34 +25,43 @@ function assertPostgresUrl(): string {
   return url;
 }
 
-async function getSqlTag() {
+async function getDbClient() {
+  assertPostgresUrl();
   // Import dinamico para evitar falhas imediatas no carregamento do modulo
   // quando as variaveis de ambiente ainda nao estao prontas.
-  assertPostgresUrl();
-  const mod = await import("@vercel/postgres");
-  return mod.sql as typeof mod.sql;
+  const { createClient } = await import('@vercel/postgres');
+  const client = createClient();
+  await client.connect();
+  return client;
 }
 
 export async function salvarRegistro(
   termo: string,
   payloadJson: Record<string, unknown>
 ): Promise<void> {
-  const sql = await getSqlTag();
+  const client = await getDbClient();
 
-  await sql`
-    INSERT INTO registros_app (termo_busca, dados_extraidos)
-    VALUES (${termo}, ${JSON.stringify(payloadJson)}::jsonb)
-  `;
+  try {
+    await client.sql`
+      INSERT INTO registros_app (termo_busca, dados_extraidos)
+      VALUES (${termo}, ${JSON.stringify(payloadJson)}::jsonb)
+    `;
+  } finally {
+    await client.end();
+  }
 }
 
 export async function listarRegistros(): Promise<RegistroApp[]> {
-  const sql = await getSqlTag();
+  const client = await getDbClient();
 
-  const result = await sql<RegistroApp>`
-    SELECT id, termo_busca, dados_extraidos, data_criacao
-    FROM registros_app
-    ORDER BY data_criacao DESC
-  `;
-
-  return result.rows;
+  try {
+    const result = await client.sql<RegistroApp>`
+      SELECT id, termo_busca, dados_extraidos, data_criacao
+      FROM registros_app
+      ORDER BY data_criacao DESC
+    `;
+    return result.rows;
+  } finally {
+    await client.end();
+  }
 }
